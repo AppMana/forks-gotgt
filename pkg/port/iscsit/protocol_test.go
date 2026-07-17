@@ -20,6 +20,8 @@ import (
 	"bytes"
 	"encoding/binary"
 	"testing"
+
+	"github.com/gostor/gotgt/pkg/util"
 )
 
 // TestLoginRespBytesFormat verifies Login Response BHS format complies with RFC 7143
@@ -127,6 +129,27 @@ func TestLoginRespBytesFormat(t *testing.T) {
 	// Verify 4-byte alignment
 	if len(resp)%4 != 0 {
 		t.Errorf("Response not aligned to 4 bytes: length=%d", len(resp))
+	}
+}
+
+func TestSecurityLoginResponseDeclaresAuthMethod(t *testing.T) {
+	conn := &iscsiConnection{
+		req: &ISCSICommand{
+			CSG:     SecurityNegotiation,
+			TaskTag: 1,
+			RawData: util.MarshalKVText([]util.KeyValue{
+				{Key: "InitiatorName", Value: "iqn.1991-05.com.microsoft:test"},
+				{Key: "AuthMethod", Value: "CHAP,None"},
+			}),
+		},
+		loginParam: &iscsiLoginParam{tgtTrans: true, tgtNSG: LoginOperationalNegotiation},
+	}
+	if err := conn.buildRespPackage(OpLoginResp, nil); err != nil {
+		t.Fatal(err)
+	}
+	keys := util.ParseKVText(conn.resp.RawData)
+	if got := keys["AuthMethod"]; got != "None" {
+		t.Fatalf("AuthMethod response = %q, want None", got)
 	}
 }
 
