@@ -153,6 +153,26 @@ func TestSecurityLoginResponseDeclaresAuthMethod(t *testing.T) {
 	}
 }
 
+func TestSecurityLoginPreservesDiscoverySession(t *testing.T) {
+	conn := &iscsiConnection{
+		req: &ISCSICommand{RawData: util.MarshalKVText([]util.KeyValue{
+			{Key: "InitiatorName", Value: "iqn.1991-05.com.microsoft:test"},
+			{Key: "SessionType", Value: "Discovery"},
+			{Key: "AuthMethod", Value: "None"},
+		})},
+		loginParam: &iscsiLoginParam{},
+	}
+	if err := conn.processSecurityData(); err != nil {
+		t.Fatal(err)
+	}
+	if conn.loginParam.sessionType != SESSION_DISCOVERY {
+		t.Fatalf("session type = %d, want discovery", conn.loginParam.sessionType)
+	}
+	if conn.loginParam.initiator != "iqn.1991-05.com.microsoft:test" {
+		t.Fatalf("initiator = %q", conn.loginParam.initiator)
+	}
+}
+
 // TestLogoutRespBytesFormat verifies Logout Response BHS format
 func TestLogoutRespBytesFormat(t *testing.T) {
 	cmd := &ISCSICommand{
