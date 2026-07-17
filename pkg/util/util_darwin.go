@@ -27,3 +27,7 @@ import (
 func Fdatasync(file *os.File) error {
 	return syscall.Fsync(int(file.Fd()))
 }
+
+func Fadvise(*os.File, int64, int64, uint32) error {
+	return nil
+}

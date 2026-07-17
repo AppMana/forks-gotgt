@@ -19,6 +19,7 @@ package iscsit
 
 import (
 	"fmt"
+	"net"
 	"strings"
 	"sync"
 
@@ -113,12 +114,25 @@ func ParseSSID(SSID uint64) (uint64, uint16) {
 func (tgt *ISCSITarget) FindTPG(portal string) (uint16, error) {
 	for tpgt, TPG := range tgt.TPGTs {
 		for tgtPortal := range TPG.Portals {
-			if strings.EqualFold(portal, tgtPortal) {
+			if portalsMatch(portal, tgtPortal) {
 				return tpgt, nil
 			}
 		}
 	}
 	return 0, fmt.Errorf("No TPGT found with IP(%s)", portal)
+}
+
+func portalsMatch(local, configured string) bool {
+	if strings.EqualFold(local, configured) {
+		return true
+	}
+	localHost, localPort, localErr := net.SplitHostPort(local)
+	configuredHost, configuredPort, configuredErr := net.SplitHostPort(configured)
+	if localErr != nil || configuredErr != nil || localPort != configuredPort {
+		return false
+	}
+	ip := net.ParseIP(configuredHost)
+	return ip != nil && ip.IsUnspecified() && net.ParseIP(localHost) != nil
 }
 
 func newISCSITarget(target *api.SCSITarget) *ISCSITarget {

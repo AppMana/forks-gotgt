@@ -20,6 +20,7 @@ import (
 	"fmt"
 
 	"github.com/gostor/gotgt/pkg/api"
+	"github.com/gostor/gotgt/pkg/config"
 	"github.com/gostor/gotgt/pkg/scsi"
 	log "github.com/sirupsen/logrus"
 )
@@ -50,11 +51,15 @@ func NewRemoteBackingStore() (api.BackingStore, error) {
 }
 
 func (bs *RemBackingStore) Open(dev *api.SCSILu, path string) error {
-	if Size == 0 {
+	size := Size
+	if storage, ok := dev.BackendConfig.(*config.BackendStorage); ok && storage.DeviceSize != 0 {
+		size = storage.DeviceSize
+	}
+	if size == 0 {
 		return fmt.Errorf("Size is not initialized")
 	}
 	var err error
-	bs.DataSize = Size
+	bs.DataSize = size
 	bs.RemBs, err = scsi.GetTargetBSMap(path)
 	if err != nil {
 		return err

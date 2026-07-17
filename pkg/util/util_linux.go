@@ -27,3 +27,12 @@ import (
 func Fdatasync(file *os.File) error {
 	return syscall.Fdatasync(int(file.Fd()))
 }
+
+func Fadvise(file *os.File, off, length int64, advise uint32) error {
+	// syscall.SYS_FADVISE64 = 221
+	_, _, err := syscall.Syscall6(221, file.Fd(), uintptr(off), uintptr(length), uintptr(advise), 0, 0)
+	if err != 0 {
+		return err
+	}
+	return nil
+}

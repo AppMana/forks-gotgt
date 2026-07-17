@@ -19,7 +19,6 @@ package iscsit
 import (
 	"fmt"
 	"net"
-	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -199,6 +198,21 @@ func (s *ISCSITargetDriver) NewTarget(tgtName string, configInfo *config.Config)
 	return nil
 }
 
+// DeleteTarget removes a dynamically configured target without stopping the
+// shared iSCSI listener. Existing sessions must be gone unless force is true.
+func (s *ISCSITargetDriver) DeleteTarget(tgtName string, force bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.iSCSITargets[tgtName]; !ok {
+		return fmt.Errorf("No such target: %s", tgtName)
+	}
+	if err := s.SCSI.DeleteTarget(tgtName, force); err != nil {
+		return err
+	}
+	delete(s.iSCSITargets, tgtName)
+	return nil
+}
+
 func (s *ISCSITargetDriver) SetClusterIP(ip string) {
 	s.clusterIP = ip
 }
@@ -261,9 +275,16 @@ func (s *ISCSITargetDriver) HasPortal(tgtName string, tpgt uint16, portal string
 func (s *ISCSITargetDriver) Run(port int) error {
 	l, err := net.Listen("tcp", ":"+strconv.Itoa(port))
 	if err != nil {
-		log.Error(err)
-		os.Exit(1)
+		return err
 	}
+	return s.RunListener(l)
+}
+
+// RunListener serves iSCSI on a listener created by the embedding process.
+// Binding outside Run lets storage engines fail startup synchronously when a
+// per-volume port is unavailable instead of racing readiness or exiting the
+// entire process from library code.
+func (s *ISCSITargetDriver) RunListener(l net.Listener) error {
 
 	s.mu.Lock()
 	s.l = l

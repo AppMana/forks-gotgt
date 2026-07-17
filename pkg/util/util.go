@@ -19,8 +19,6 @@ package util
 
 import (
 	"encoding/binary"
-	"os"
-	"syscall"
 )
 
 type KeyValue struct {
@@ -137,12 +135,3 @@ const (
 	POSIX_FADV_DONTNEED
 	POSIX_FADV_NOREUSE
 )
-
-func Fadvise(file *os.File, off, length int64, advise uint32) error {
-	// syscall.SYS_FADVISE64 = 221
-	_, _, err := syscall.Syscall6(221, file.Fd(), uintptr(off), uintptr(length), uintptr(advise), 0, 0)
-	if err != 0 {
-		return err
-	}
-	return nil
-}
