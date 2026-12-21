@@ -35,7 +35,62 @@ func TestSBCFormatUnit(t *testing.T) {
 func TestSBCUnmap(t *testing.T) {
 }
 
+type failingBackingStore struct {
+	BaseBackingStore
+}
+
+func (f *failingBackingStore) Open(_ *api.SCSILu, _ string) error { return nil }
+func (f *failingBackingStore) Close(_ *api.SCSILu) error          { return nil }
+func (f *failingBackingStore) Init(_ *api.SCSILu, _ string) error { return nil }
+func (f *failingBackingStore) Exit(_ *api.SCSILu) error           { return nil }
+func (f *failingBackingStore) Size(_ *api.SCSILu) uint64          { return 1 << 20 }
+func (f *failingBackingStore) Read(_, _ int64) ([]byte, error) {
+	return nil, api.SAMStatCheckCondition.Err
+}
+func (f *failingBackingStore) ReadAt(_ []byte, _ int64) (int, error) {
+	return 0, api.SAMStatCheckCondition.Err
+}
+func (f *failingBackingStore) Write(_ []byte, _ int64) error {
+	return api.SAMStatCheckCondition.Err
+}
+func (f *failingBackingStore) DataSync(_, _ int64) error {
+	return api.SAMStatCheckCondition.Err
+}
+func (f *failingBackingStore) DataAdvise(_, _ int64, _ uint32) error { return nil }
+func (f *failingBackingStore) Unmap([]api.UnmapBlockDescriptor) error { return nil }
+
 func TestSBCReadWrite(t *testing.T) {
+	dev := &api.SCSILu{
+		Size:       1 << 20,
+		BlockShift: 9,
+		Storage:    &failingBackingStore{},
+	}
+
+	readCmd := &api.SCSICommand{
+		Device:      dev,
+		Direction:   api.SCSIDataRead,
+		SCB:         []byte{byte(api.READ_10), 0, 0, 0, 0, 0, 0, 0, 1, 0},
+		InSDBBuffer: &api.SCSIDataBuffer{Length: 512, Buffer: make([]byte, 512)},
+	}
+	if got := SBCReadWrite(0, readCmd); got != api.SAMStatCheckCondition {
+		t.Fatalf("READ_10 backend error returned %v, want SAMStatCheckCondition (never SAMStatBusy)", got)
+	}
+	if readCmd.SenseBuffer == nil || len(readCmd.SenseBuffer.Buffer) < 3 || (readCmd.SenseBuffer.Buffer[2]&0x0f) != MEDIUM_ERROR {
+		t.Fatalf("READ_10 backend error did not populate MEDIUM_ERROR sense buffer: %+v", readCmd.SenseBuffer)
+	}
+
+	writeCmd := &api.SCSICommand{
+		Device:       dev,
+		Direction:    api.SCSIDataWrite,
+		SCB:          []byte{byte(api.WRITE_10), 0, 0, 0, 0, 0, 0, 0, 1, 0},
+		OutSDBBuffer: &api.SCSIDataBuffer{Length: 512, Buffer: make([]byte, 512)},
+	}
+	if got := SBCReadWrite(0, writeCmd); got != api.SAMStatCheckCondition {
+		t.Fatalf("WRITE_10 backend error returned %v, want SAMStatCheckCondition (never SAMStatBusy)", got)
+	}
+	if writeCmd.SenseBuffer == nil || len(writeCmd.SenseBuffer.Buffer) < 3 || (writeCmd.SenseBuffer.Buffer[2]&0x0f) != MEDIUM_ERROR {
+		t.Fatalf("WRITE_10 backend error did not populate MEDIUM_ERROR sense buffer: %+v", writeCmd.SenseBuffer)
+	}
 }
 
 func TestSBCReserve(t *testing.T) {
@@ -57,6 +112,21 @@ func TestSBCGetLbaStatus(t *testing.T) {
 }
 
 func TestSBCSyncCache(t *testing.T) {
+	dev := &api.SCSILu{
+		Size:       1 << 20,
+		BlockShift: 9,
+		Storage:    &failingBackingStore{},
+	}
+	syncCmd := &api.SCSICommand{
+		Device: dev,
+		SCB:    []byte{byte(api.SYNCHRONIZE_CACHE), 0, 0, 0, 0, 0, 0, 0, 1, 0},
+	}
+	if got := SBCSyncCache(0, syncCmd); got != api.SAMStatCheckCondition {
+		t.Fatalf("SYNCHRONIZE_CACHE backend error returned %v, want SAMStatCheckCondition", got)
+	}
+	if syncCmd.SenseBuffer == nil || len(syncCmd.SenseBuffer.Buffer) < 3 || (syncCmd.SenseBuffer.Buffer[2]&0x0f) != MEDIUM_ERROR {
+		t.Fatalf("SYNCHRONIZE_CACHE backend error did not populate MEDIUM_ERROR sense buffer: %+v", syncCmd.SenseBuffer)
+	}
 }
 
 func TestSBCReadDefectData10(t *testing.T) {
